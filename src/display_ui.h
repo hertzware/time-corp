@@ -24,5 +24,6 @@ void drawHeader(uint16_t w, uint16_t h, Theme theme);
 void drawProgressBar(int seconds, uint16_t w, uint16_t h, Theme theme);
 void drawDigitalClock(ClockDateTime dt, uint16_t w, uint16_t h, Theme theme);
 void drawRetroWeatherIcon(int16_t x, int16_t y, int weatherCode, Theme theme);
+void drawVoiceRecordingState(bool analyzing, uint16_t w, uint16_t h, Theme theme);
 
 #endif // DISPLAY_UI_H

@@ -12,4 +12,9 @@
 #define WIFI_SSID "YOUR_WIFI_SSID"
 #define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
 
+#define GOOGLE_API_KEY "YOUR_GOOGLE_SPEECH_API_KEY"
+
+// Free key from https://finnhub.io/register — used to resolve spoken names → tickers
+#define FINNHUB_API_KEY "YOUR_FINNHUB_API_KEY"
+
 #endif // CONFIG_LOCAL_H

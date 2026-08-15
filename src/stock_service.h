@@ -17,6 +17,7 @@ struct ClockDateTime {
 extern float currentStockPrice;
 extern uint32_t lastStockUpdate;
 extern const uint32_t STOCK_UPDATE_INTERVAL;
+extern String stockSymbol;
 
 // Date & Time Utility
 int getDayOfWeek(uint16_t year, uint8_t month, uint8_t day);

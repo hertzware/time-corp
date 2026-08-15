@@ -17,6 +17,7 @@
 #include "weather_service.h"
 #include "boot_animations.h"
 #include "display_ui.h"
+#include "voice_service.h"
 
 HWCDC USBSerial;
 #define Serial USBSerial
@@ -203,20 +204,68 @@ void setup() {
 void loop() {
   uint32_t now = millis();
 
-  // 1. Process Touch Events (Single Tap to Cycle Color Theme)
   if (CST816T->IIC_Interrupt_Flag) {
     CST816T->IIC_Interrupt_Flag = false;
+    // Read coordinates and gesture state to fully clear the touch controller's interrupt status
     int32_t touchX = CST816T->IIC_Read_Device_Value(CST816T->Arduino_IIC_Touch::Value_Information::TOUCH_COORDINATE_X);
     int32_t touchY = CST816T->IIC_Read_Device_Value(CST816T->Arduino_IIC_Touch::Value_Information::TOUCH_COORDINATE_Y);
+    String gesture = CST816T->IIC_Read_Device_State(CST816T->Arduino_IIC_Touch::Status_Information::TOUCH_GESTURE_ID);
     
-    // Tap debounce
-    if (now - lastTapTime > 400) {
-      lastTapTime = now;
-      currentThemeIdx = (currentThemeIdx + 1) % numThemes;
+    if (gesture == "Single Click") {
+      // Tap debounce
+      if (now - lastTapTime > 400) {
+        lastTapTime = now;
+        currentThemeIdx = (currentThemeIdx + 1) % numThemes;
+        forceRedraw = true;
+        gfx->fillScreen(themes[currentThemeIdx].background);
+        Serial.printf("Single Tap! Switched to theme: %s\n", themes[currentThemeIdx].name);
+      }
+    } else if (gesture == "Long Press") {
+      Serial.println("Long Press gesture detected! Activating voice command recording...");
+      
+      // Draw listening overlay
+      drawVoiceRecordingState(false, gfx->width(), gfx->height(), themes[currentThemeIdx]);
+      delay(100); // Allow display refresh
+      
+      // Perform recording & transcription
+      String spokenSymbol = recordAndTranscribe();
+      
+      if (spokenSymbol.length() > 0) {
+        Serial.printf("Voice command transcribed: \"%s\"\n", spokenSymbol.c_str());
+        
+        // Show Analyzing overlay
+        drawVoiceRecordingState(true, gfx->width(), gfx->height(), themes[currentThemeIdx]);
+        delay(100);
+        
+        spokenSymbol.toUpperCase();
+        // Finnhub (or bare-ticker fallback) already returned a symbol.
+        bool looksLikeTicker = spokenSymbol.length() >= 1 && spokenSymbol.length() <= 5;
+        for (size_t i = 0; i < spokenSymbol.length() && looksLikeTicker; i++) {
+          char c = spokenSymbol[i];
+          if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) looksLikeTicker = false;
+        }
+        if (looksLikeTicker) {
+          stockSymbol = spokenSymbol;
+          currentStockPrice = -1.0; // Reset price to trigger fresh update
+          updateStockPrice();
+          lastStockUpdate = millis();
+        } else {
+          Serial.printf("Spoken stock or phrase is not supported: %s\n", spokenSymbol.c_str());
+        }
+      } else {
+        Serial.println("Voice command recognition failed or empty.");
+      }
+      
+      // Debounce tap after release
+      lastTapTime = millis();
       forceRedraw = true;
       gfx->fillScreen(themes[currentThemeIdx].background);
-      Serial.printf("Touch at: X=%d, Y=%d\n", touchX, touchY);
-      Serial.printf("Single Tap! Switched to theme: %s\n", themes[currentThemeIdx].name);
+      
+      // Perform a dummy read to clear any touch events buffered during the blocked recording/network period
+      CST816T->IIC_Read_Device_Value(CST816T->Arduino_IIC_Touch::Value_Information::TOUCH_COORDINATE_X);
+      CST816T->IIC_Read_Device_Value(CST816T->Arduino_IIC_Touch::Value_Information::TOUCH_COORDINATE_Y);
+      CST816T->IIC_Read_Device_State(CST816T->Arduino_IIC_Touch::Status_Information::TOUCH_GESTURE_ID);
+      CST816T->IIC_Interrupt_Flag = false;
     }
   }
 

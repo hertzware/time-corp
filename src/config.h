@@ -13,6 +13,26 @@
   #warning "config.local.h not found — using placeholder Wi-Fi credentials. Copy config.local.example.h to config.local.h and fill in your values."
   #define WIFI_SSID "YOUR_WIFI_SSID"
   #define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
+  #define GOOGLE_API_KEY "YOUR_GOOGLE_SPEECH_API_KEY"
+  #define FINNHUB_API_KEY "YOUR_FINNHUB_API_KEY"
+#endif
+
+#ifndef GOOGLE_API_KEY
+  #define GOOGLE_API_KEY "YOUR_GOOGLE_SPEECH_API_KEY"
+#endif
+
+#ifndef FINNHUB_API_KEY
+  #define FINNHUB_API_KEY "YOUR_FINNHUB_API_KEY"
+#endif
+
+// ==========================================
+// VOICE DEBUG
+// ==========================================
+// When 1, dumps the exact PCM sent to Google as base64 over serial
+// (markers VOICE_CAPTURE_BEGIN / END). Capture with:
+//   ./tools/capture_voice.py
+#ifndef VOICE_CAPTURE_DUMP
+  #define VOICE_CAPTURE_DUMP 1
 #endif
 
 // ==========================================

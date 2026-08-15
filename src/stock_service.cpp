@@ -8,6 +8,7 @@
 // Define global stock variables
 float currentStockPrice = -1.0;
 uint32_t lastStockUpdate = 0;
+String stockSymbol = STOCK_SYMBOL;
 
 // Implementation of date helper
 int getDayOfWeek(uint16_t year, uint8_t month, uint8_t day) {
@@ -116,7 +117,7 @@ float fetchGoogleStockPrice() {
   client.setInsecure();
   
   HTTPClient http;
-  http.begin(client, "https://query2.finance.yahoo.com/v8/finance/chart/" STOCK_SYMBOL);
+  http.begin(client, "https://query2.finance.yahoo.com/v8/finance/chart/" + stockSymbol);
   http.setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
   http.addHeader("Accept", "*/*");
   http.addHeader("Connection", "keep-alive");
@@ -153,11 +154,11 @@ float fetchGoogleStockPrice() {
 
 void updateStockPrice() {
   if (WiFi.status() == WL_CONNECTED) {
-    Serial.printf("Updating %s stock price...\n", STOCK_SYMBOL);
+    Serial.printf("Updating %s stock price...\n", stockSymbol.c_str());
     float price = fetchGoogleStockPrice();
     if (price > 0) {
       currentStockPrice = price;
-      Serial.printf("New %s price: %s%.2f\n", STOCK_SYMBOL, STOCK_CURRENCY_SYMBOL, currentStockPrice);
+      Serial.printf("New %s price: %s%.2f\n", stockSymbol.c_str(), STOCK_CURRENCY_SYMBOL, currentStockPrice);
     }
   }
 }

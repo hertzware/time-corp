@@ -104,7 +104,7 @@ void drawDigitalClock(ClockDateTime dt, uint16_t w, uint16_t h, Theme theme) {
   char timeStr[9];
   snprintf(timeStr, sizeof(timeStr), "%02d:%02d", dt.hour, dt.minute);
 
-  char secStr[3];
+  char secStr[4];
   snprintf(secStr, sizeof(secStr), "%02d", dt.second);
 
   char dateStr[32];
@@ -115,9 +115,9 @@ void drawDigitalClock(ClockDateTime dt, uint16_t w, uint16_t h, Theme theme) {
 
   char stockStr[32];
   if (currentStockPrice > 0) {
-    snprintf(stockStr, sizeof(stockStr), "%s: %s%.2f", STOCK_SYMBOL, STOCK_CURRENCY_SYMBOL, currentStockPrice);
+    snprintf(stockStr, sizeof(stockStr), "%s: %s%.2f", stockSymbol.c_str(), STOCK_CURRENCY_SYMBOL, currentStockPrice);
   } else {
-    snprintf(stockStr, sizeof(stockStr), "%s: %s---.--", STOCK_SYMBOL, STOCK_CURRENCY_SYMBOL);
+    snprintf(stockStr, sizeof(stockStr), "%s: %s---.--", stockSymbol.c_str(), STOCK_CURRENCY_SYMBOL);
   }
 
   // Centered Adaptive layout depending on aspect ratio
@@ -166,4 +166,60 @@ void drawDigitalClock(ClockDateTime dt, uint16_t w, uint16_t h, Theme theme) {
   }
 
   drawProgressBar(dt.second, w, h, theme);
+}
+
+void drawVoiceRecordingState(bool analyzing, uint16_t w, uint16_t h, Theme theme) {
+  gfx->fillScreen(theme.background);
+  
+  // Draw double borders
+  gfx->drawRoundRect(10, 10, w - 20, h - 20, 8, theme.secondary);
+  gfx->drawRoundRect(13, 13, w - 26, h - 26, 6, theme.primary);
+  
+  // Header text
+  gfx->setTextSize(2);
+  gfx->setTextColor(theme.secondary, theme.background);
+  int titleX = (w - (15 * 12)) / 2; // "TIME CORP AUDIO" is 15 chars * 12px = 180px
+  gfx->setCursor(titleX > 0 ? titleX : 10, 30);
+  gfx->print("TIME CORP AUDIO");
+  
+  if (!analyzing) {
+    // LISTENING STATE
+    gfx->setTextSize(3);
+    gfx->setTextColor(theme.primary, theme.background);
+    int statusX = (w - (11 * 18)) / 2; // "[LISTENING]" is 11 chars * 18px = 198px
+    gfx->setCursor(statusX > 0 ? statusX : 20, h / 2 - 20);
+    gfx->print("[LISTENING]");
+    
+    // Draw pulsing audio waves (concentric circles)
+    uint16_t centerY = h / 2 + 35;
+    uint16_t centerX = w / 2;
+    gfx->drawCircle(centerX, centerY, 15, theme.secondary);
+    gfx->drawCircle(centerX, centerY, 25, theme.primary);
+    gfx->drawCircle(centerX, centerY, 35, theme.secondary);
+    
+    gfx->setTextSize(1);
+    gfx->setTextColor(theme.secondary, theme.background);
+    int descX = (w - (23 * 6)) / 2; // "Speak stock name now..." is 23 chars * 6px = 138px
+    gfx->setCursor(descX > 0 ? descX : 10, h - 45);
+    gfx->print("Speak stock name now...");
+  } else {
+    // ANALYZING STATE
+    gfx->setTextSize(3);
+    gfx->setTextColor(theme.primary, theme.background);
+    int statusX = (w - (11 * 18)) / 2; // "[ANALYZING]" is 11 chars * 18px = 198px
+    gfx->setCursor(statusX > 0 ? statusX : 20, h / 2 - 20);
+    gfx->print("[ANALYZING]");
+    
+    // Draw pulsing radar circle
+    uint16_t centerY = h / 2 + 35;
+    uint16_t centerX = w / 2;
+    gfx->drawCircle(centerX, centerY, 25, theme.secondary);
+    gfx->drawCircle(centerX, centerY, 30, theme.primary);
+    
+    gfx->setTextSize(1);
+    gfx->setTextColor(theme.secondary, theme.background);
+    int descX = (w - (21 * 6)) / 2; // "Transcribing voice..." is 21 chars * 6px = 126px
+    gfx->setCursor(descX > 0 ? descX : 10, h - 45);
+    gfx->print("Transcribing voice...");
+  }
 }

@@ -1,3 +1,8 @@
 .pio
 src/config.local.h
 waveshare_repo/
+bsp_temp/
+mic-proof/
+scratch/
+sdkconfig.*
+.DS_Store
