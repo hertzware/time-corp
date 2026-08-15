@@ -27,5 +27,6 @@ void drawRetroWeatherIcon(int16_t x, int16_t y, int weatherCode, Theme theme);
 void initVoiceListeningScreen(uint16_t w, uint16_t h, Theme theme);
 void drawVoiceListeningWaveform(float micEnergy, uint32_t timestamp, uint16_t w, uint16_t h, Theme theme);
 void drawVoiceRecordingState(bool analyzing, uint16_t w, uint16_t h, Theme theme);
+void captureAndDumpScreenshot(ClockDateTime dt, uint16_t w, uint16_t h, Theme theme);
 
 #endif // DISPLAY_UI_H

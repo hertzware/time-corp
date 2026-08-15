@@ -57,7 +57,8 @@ ESP/
 ├── partitions_16MB.csv        ← Flash partitions map (6.25MB app slots)
 ├── tools/
 │   ├── monitor.py             ← Serial monitor + hardware reset utility
-│   └── capture_voice.py       ← Voice PCM capture and audio audition tool
+│   ├── capture_voice.py       ← Voice PCM capture and audio audition tool
+│   └── capture_screenshot.py  ← Capture pixel-perfect screenshots over serial
 └── waveshare_repo/            ← Vendor reference repo (gitignored)
 ```
 
@@ -145,4 +146,13 @@ pip install pyserial
 
 # Run the voice capture script (auto-resets the board, captures audio, writes WAV, and plays it)
 ./tools/capture_voice.py --play
+```
+
+### 5. Capture Live Screenshots
+
+You can capture a pixel-perfect image of what is currently displayed on the clock screen over USB Serial without interrupting clock operation:
+
+```bash
+# Capture screenshot and save as PNG or BMP
+./tools/capture_screenshot.py -o clock_screen.png --open
 ```

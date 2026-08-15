@@ -6,3 +6,5 @@ mic-proof/
 scratch/
 sdkconfig.*
 .DS_Store
+*.bmp
+*.png

@@ -444,79 +444,100 @@ static String resolveTickerViaFinnhub(String query) {
   if (q_lower.indexOf("netflix") >= 0) return "NFLX";
   if (q_lower.indexOf("amazon") >= 0) return "AMZN";
   if (q_lower.indexOf("tesla") >= 0) return "TSLA";
+  if (q_lower.indexOf("ford") >= 0) return "F";
+  if (q_lower.indexOf("intel") >= 0) return "INTC";
+  if (q_lower.indexOf("disney") >= 0) return "DIS";
+  if (q_lower.indexOf("spotify") >= 0) return "SPOT";
+  if (q_lower.indexOf("uber") >= 0) return "UBER";
   if (q_lower.indexOf("coherent") >= 0 || q_lower.indexOf("coherence") >= 0) return "COHR";
   if (q_lower.indexOf("meta") >= 0 || q_lower.indexOf("facebook") >= 0) return "META";
 
   // 2. Fetch online via Finnhub API if no local match
-
   if (strcmp(FINNHUB_API_KEY, "YOUR_FINNHUB_API_KEY") == 0) {
     Serial.println("[Voice] FINNHUB_API_KEY not set — cannot resolve ticker online.");
     return "";
   }
 
-  WiFiClientSecure client;
-  client.setInsecure();
-  HTTPClient http;
+  auto queryFinnhub = [](String q) -> String {
+    WiFiClientSecure client;
+    client.setInsecure();
+    HTTPClient http;
 
-  String url = "https://finnhub.io/api/v1/search?q=";
-  url += urlEncodeQuery(query);
-  url += "&exchange=US&token=";
-  url += FINNHUB_API_KEY;
+    String url = "https://finnhub.io/api/v1/search?q=";
+    url += urlEncodeQuery(q);
+    url += "&exchange=US&token=";
+    url += FINNHUB_API_KEY;
 
-  http.begin(client, url);
-  http.setTimeout(15000);
-  int code = http.GET();
-  if (code != HTTP_CODE_OK) {
-    Serial.printf("[Voice] Finnhub search failed: HTTP %d\n", code);
-    if (code > 0) Serial.println(http.getString());
+    http.begin(client, url);
+    http.setTimeout(10000);
+    int code = http.GET();
+    if (code != HTTP_CODE_OK) {
+      http.end();
+      return "";
+    }
+
+    String body = http.getString();
     http.end();
-    return "";
-  }
-
-  String body = http.getString();
-  http.end();
 
 #if ARDUINOJSON_VERSION_MAJOR >= 7
-  JsonDocument doc;
+    JsonDocument doc;
 #else
-  DynamicJsonDocument doc(4096);
+    DynamicJsonDocument doc(4096);
 #endif
-  DeserializationError err = deserializeJson(doc, body);
-  if (err) {
-    Serial.printf("[Voice] Finnhub JSON parse failed: %s\n", err.c_str());
-    return "";
-  }
+    DeserializationError err = deserializeJson(doc, body);
+    if (err) return "";
 
-  JsonArray results = doc["result"].as<JsonArray>();
-  if (results.isNull() || results.size() == 0) {
-    Serial.printf("[Voice] Finnhub: no matches for \"%s\"\n", query.c_str());
-    return "";
-  }
+    JsonArray results = doc["result"].as<JsonArray>();
+    if (results.isNull() || results.size() == 0) return "";
 
-  // Prefer common stock / equity-like entries; otherwise first hit.
-  String best;
-  for (JsonObject item : results) {
-    const char* type = item["type"] | "";
-    const char* sym = item["symbol"] | item["displaySymbol"] | "";
-    if (!sym || !sym[0]) continue;
+    String best;
+    for (JsonObject item : results) {
+      const char* type = item["type"] | "";
+      const char* sym = item["symbol"] | item["displaySymbol"] | "";
+      if (!sym || !sym[0]) continue;
 
-    String s = String(sym);
-    // Skip weird share classes with heavy punctuation for Yahoo chart API
-    if (s.indexOf('.') >= 0 && s != "BRK.B") continue;
+      String s = String(sym);
+      if (s.indexOf('.') >= 0 && s != "BRK.B") continue;
 
-    String typeStr = String(type);
-    typeStr.toLowerCase();
-    if (typeStr.indexOf("common stock") >= 0 || typeStr == "eqs" || typeStr.indexOf("stock") >= 0) {
-      best = s;
-      break;
+      String typeStr = String(type);
+      typeStr.toLowerCase();
+      if (typeStr.indexOf("common stock") >= 0 || typeStr == "eqs" || typeStr.indexOf("stock") >= 0) {
+        best = s;
+        break;
+      }
+      if (best.isEmpty()) best = s;
     }
-    if (best.isEmpty()) best = s;
+    return best;
+  };
+
+  String resolved = queryFinnhub(query);
+  if (resolved.length() > 0) {
+    Serial.printf("[Voice] Finnhub resolved \"%s\" → %s\n", query.c_str(), resolved.c_str());
+    return resolved;
   }
 
-  if (best.length() > 0) {
-    Serial.printf("[Voice] Finnhub resolved \"%s\" → %s\n", query.c_str(), best.c_str());
+  // Fallback: If query had multiple words (e.g. "Ford Motors"), strip common corporate suffixes and retry
+  String simplified = q_lower;
+  const char* suffixes[] = {" motors", " motor", " corporation", " corp", " company", " co", " inc", " technologies", " tech", " group", " holdings"};
+  for (const char* suf : suffixes) {
+    int idx = simplified.indexOf(suf);
+    if (idx >= 0) {
+      simplified.remove(idx, strlen(suf));
+    }
   }
-  return best;
+  simplified.trim();
+
+  if (simplified.length() > 0 && simplified != q_lower) {
+    Serial.printf("[Voice] Retrying Finnhub search with simplified term: \"%s\"\n", simplified.c_str());
+    resolved = queryFinnhub(simplified);
+    if (resolved.length() > 0) {
+      Serial.printf("[Voice] Finnhub resolved \"%s\" → %s\n", simplified.c_str(), resolved.c_str());
+      return resolved;
+    }
+  }
+
+  Serial.printf("[Voice] Finnhub: no matches for \"%s\"\n", query.c_str());
+  return "";
 }
 
 bool initVoiceRecording() {

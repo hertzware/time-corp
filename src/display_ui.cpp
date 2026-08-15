@@ -344,3 +344,110 @@ void drawVoiceRecordingState(bool analyzing, uint16_t w, uint16_t h, Theme theme
     gfx->print("Transcribing voice...");
   }
 }
+
+// Base64 helper for screenshot streaming
+static const char screenshot_b64[] =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+static void printBase64Chunk(const uint8_t* data, size_t length) {
+  for (size_t i = 0; i < length; i += 3) {
+    uint32_t octet_a = data[i];
+    uint32_t octet_b = (i + 1 < length) ? data[i + 1] : 0;
+    uint32_t octet_c = (i + 2 < length) ? data[i + 2] : 0;
+
+    uint32_t triple = (octet_a << 16) | (octet_b << 8) | octet_c;
+
+    Serial.write(screenshot_b64[(triple >> 18) & 0x3F]);
+    Serial.write(screenshot_b64[(triple >> 12) & 0x3F]);
+    Serial.write((i + 1 < length) ? screenshot_b64[(triple >> 6) & 0x3F] : '=');
+    Serial.write((i + 2 < length) ? screenshot_b64[triple & 0x3F] : '=');
+  }
+}
+
+void captureAndDumpScreenshot(ClockDateTime dt, uint16_t w, uint16_t h, Theme theme) {
+  Serial.println("[Screenshot] Capturing screen...");
+
+  // Allocate an offscreen full-resolution frame canvas
+  Arduino_Canvas* snapCanvas = new Arduino_Canvas(w, h, nullptr);
+  if (!snapCanvas || !snapCanvas->begin()) {
+    Serial.println("[Screenshot] Error: Failed to allocate canvas in memory!");
+    if (snapCanvas) delete snapCanvas;
+    return;
+  }
+
+  // Render current UI into canvas
+  snapCanvas->fillScreen(theme.background);
+
+  // Temporarily swap gfx pointer to render UI into snapCanvas
+  Arduino_GFX* origGfx = gfx;
+  gfx = snapCanvas;
+
+  drawHeader(w, h, theme);
+  drawDigitalClock(dt, w, h, theme);
+
+  gfx = origGfx;
+
+  uint16_t* fb = snapCanvas->getFramebuffer();
+  if (!fb) {
+    Serial.println("[Screenshot] Error: Could not get framebuffer pointer!");
+    delete snapCanvas;
+    return;
+  }
+
+  // Build standard 24-bit uncompressed Windows BMP file header
+  uint32_t row_stride = (w * 3 + 3) & ~3; // 4-byte aligned
+  uint32_t image_size = row_stride * h;
+  uint32_t file_size = 54 + image_size;
+
+  uint8_t header[54] = {0};
+  // BMP Header
+  header[0] = 'B';
+  header[1] = 'M';
+  header[2] = (uint8_t)(file_size & 0xFF);
+  header[3] = (uint8_t)((file_size >> 8) & 0xFF);
+  header[4] = (uint8_t)((file_size >> 16) & 0xFF);
+  header[5] = (uint8_t)((file_size >> 24) & 0xFF);
+  header[10] = 54; // offset to pixel data
+
+  // DIB Header (BITMAPINFOHEADER)
+  header[14] = 40; // header size
+  header[18] = (uint8_t)(w & 0xFF);
+  header[19] = (uint8_t)((w >> 8) & 0xFF);
+  header[22] = (uint8_t)(h & 0xFF);
+  header[23] = (uint8_t)((h >> 8) & 0xFF);
+  header[26] = 1;  // planes
+  header[28] = 24; // 24-bit RGB
+  header[34] = (uint8_t)(image_size & 0xFF);
+  header[35] = (uint8_t)((image_size >> 8) & 0xFF);
+  header[36] = (uint8_t)((image_size >> 16) & 0xFF);
+  header[37] = (uint8_t)((image_size >> 24) & 0xFF);
+
+  Serial.println("===SCREENSHOT_BEGIN===");
+
+  // Stream header as base64
+  printBase64Chunk(header, 54);
+
+  // Stream rows bottom-to-top (standard BMP format)
+  uint8_t rowBuffer[row_stride];
+  for (int y = h - 1; y >= 0; y--) {
+    memset(rowBuffer, 0, row_stride);
+    for (int x = 0; x < w; x++) {
+      uint16_t rgb565 = fb[y * w + x];
+      // Convert RGB565 to RGB888 (BGR order for BMP)
+      uint8_t r = ((rgb565 >> 11) & 0x1F) * 255 / 31;
+      uint8_t g = ((rgb565 >> 5) & 0x3F) * 255 / 63;
+      uint8_t b = (rgb565 & 0x1F) * 255 / 31;
+
+      rowBuffer[x * 3 + 0] = b;
+      rowBuffer[x * 3 + 1] = g;
+      rowBuffer[x * 3 + 2] = r;
+    }
+    printBase64Chunk(rowBuffer, row_stride);
+  }
+
+  Serial.println();
+  Serial.println("===SCREENSHOT_END===");
+
+  delete snapCanvas;
+  Serial.println("[Screenshot] Capture complete!");
+}

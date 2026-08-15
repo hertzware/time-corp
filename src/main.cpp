@@ -204,6 +204,21 @@ void setup() {
 void loop() {
   uint32_t now = millis();
 
+  // 0. Handle Serial Commands (e.g. SCREENSHOT)
+  if (Serial.available() > 0) {
+    String cmd = Serial.readStringUntil('\n');
+    cmd.trim();
+    if (cmd.equalsIgnoreCase("SCREENSHOT")) {
+      ClockDateTime dt = getCurrentTime();
+      captureAndDumpScreenshot(dt, gfx->width(), gfx->height(), themes[currentThemeIdx]);
+      forceRedraw = true;
+    } else if (cmd.equalsIgnoreCase("THEME")) {
+      currentThemeIdx = (currentThemeIdx + 1) % numThemes;
+      forceRedraw = true;
+      Serial.printf("Switched to theme: %s\n", themes[currentThemeIdx].name);
+    }
+  }
+
   if (CST816T->IIC_Interrupt_Flag) {
     CST816T->IIC_Interrupt_Flag = false;
     // Read coordinates and gesture state to fully clear the touch controller's interrupt status
