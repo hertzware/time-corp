@@ -4,6 +4,7 @@
 #include "stock_service.h"
 #include "weather_service.h"
 #include "config.h"
+#include <math.h>
 
 // Access display global defined in main.cpp
 extern Arduino_GFX *gfx;
@@ -168,58 +169,178 @@ void drawDigitalClock(ClockDateTime dt, uint16_t w, uint16_t h, Theme theme) {
   drawProgressBar(dt.second, w, h, theme);
 }
 
-void drawVoiceRecordingState(bool analyzing, uint16_t w, uint16_t h, Theme theme) {
+// Helper function to interpolate RGB565 colors
+static uint16_t interpolateColor(uint16_t c1, uint16_t c2, float t) {
+  if (t <= 0.0f) return c1;
+  if (t >= 1.0f) return c2;
+  uint8_t r1 = (c1 >> 11) & 0x1F;
+  uint8_t g1 = (c1 >> 5) & 0x3F;
+  uint8_t b1 = c1 & 0x1F;
+  uint8_t r2 = (c2 >> 11) & 0x1F;
+  uint8_t g2 = (c2 >> 5) & 0x3F;
+  uint8_t b2 = c2 & 0x1F;
+  uint8_t r = (uint8_t)(r1 + (r2 - r1) * t);
+  uint8_t g = (uint8_t)(g1 + (g2 - g1) * t);
+  uint8_t b = (uint8_t)(b1 + (b2 - b1) * t);
+  return (r << 11) | (g << 5) | b;
+}
+
+static Arduino_Canvas *waveCanvas = nullptr;
+static int lastCanvasW = 0;
+static int lastCanvasH = 0;
+
+void initVoiceListeningScreen(uint16_t w, uint16_t h, Theme theme) {
   gfx->fillScreen(theme.background);
   
-  // Draw double borders
-  gfx->drawRoundRect(10, 10, w - 20, h - 20, 8, theme.secondary);
-  gfx->drawRoundRect(13, 13, w - 26, h - 26, 6, theme.primary);
-  
-  // Header text
+  // Double futuristic neon borders
+  gfx->drawRoundRect(8, 8, w - 16, h - 16, 6, theme.secondary);
+  gfx->drawRoundRect(11, 11, w - 22, h - 22, 4, theme.primary);
+
+  // Header title
   gfx->setTextSize(2);
   gfx->setTextColor(theme.secondary, theme.background);
-  int titleX = (w - (15 * 12)) / 2; // "TIME CORP AUDIO" is 15 chars * 12px = 180px
-  gfx->setCursor(titleX > 0 ? titleX : 10, 30);
+  int titleX = (w - (15 * 12)) / 2;
+  gfx->setCursor(titleX > 0 ? titleX : 10, 24);
   gfx->print("TIME CORP AUDIO");
-  
+
+  // Bottom status text
+  gfx->setTextSize(2);
+  gfx->setTextColor(theme.primary, theme.background);
+  int statusX = (w - (11 * 12)) / 2;
+  gfx->setCursor(statusX > 0 ? statusX : 20, h - 56);
+  gfx->print("[LISTENING]");
+
+  gfx->setTextSize(1);
+  gfx->setTextColor(theme.secondary, theme.background);
+  int subX = (w - (17 * 6)) / 2;
+  gfx->setCursor(subX > 0 ? subX : 10, h - 32);
+  gfx->print("Release to search");
+
+  // Setup offscreen canvas buffer for 100% flicker-free waveform rendering
+  const int total_w = 25 * 4 + 24 * 3; // 172 px
+  const int canvas_w = total_w + 12;   // 184 px
+  const int canvas_h = 80;            // 80 px
+  const int start_x = (w - canvas_w) / 2;
+  const int start_y = (h / 2 - 4) - (canvas_h / 2);
+
+  if (waveCanvas && (lastCanvasW != w || lastCanvasH != h)) {
+    delete waveCanvas;
+    waveCanvas = nullptr;
+  }
+  if (!waveCanvas) {
+    waveCanvas = new Arduino_Canvas(canvas_w, canvas_h, gfx, start_x, start_y);
+    waveCanvas->begin();
+    lastCanvasW = w;
+    lastCanvasH = h;
+  }
+}
+
+void drawVoiceListeningWaveform(float micEnergy, uint32_t timestamp, uint16_t w, uint16_t h, Theme theme) {
+  const int num_bars = 25;
+  const int bar_w = 4;
+  const int bar_gap = 3;
+  const int total_w = num_bars * bar_w + (num_bars - 1) * bar_gap; // 172 px
+  const int canvas_w = total_w + 12; // 184 px
+  const int canvas_h = 80;
+  const int center_y = canvas_h / 2;
+  const int max_bar_h = 74;
+
+  if (!waveCanvas) {
+    initVoiceListeningScreen(w, h, theme);
+  }
+
+  // Draw into offscreen canvas buffer (zero flicker!)
+  waveCanvas->fillScreen(theme.background);
+
+  // Reference gradient colors (Deep Blue -> Electric Cyan -> Mint Teal -> Cyan -> Deep Blue)
+  const uint16_t COLOR_BLUE = 0x01DF; // Royal Neon Blue (#003BFF)
+  const uint16_t COLOR_CYAN = 0x06FF; // Vivid Cyan (#00DFFF)
+  const uint16_t COLOR_TEAL = 0x07F5; // Mint Teal (#00FFAA)
+
+  float phase = (float)timestamp * 0.007f;
+  int start_x = (canvas_w - total_w) / 2;
+
+  for (int i = 0; i < num_bars; i++) {
+    int x = start_x + i * (bar_w + bar_gap);
+    
+    // Normalized distance from center (-1.0 to +1.0)
+    float norm_dist = (float)(i - num_bars / 2) / (float)(num_bars / 2);
+    float abs_dist = fabsf(norm_dist);
+
+    // 1. Idle breathing wave
+    float idle_wave = sinf(phase + i * 0.42f) * 0.5f + 0.5f; // 0..1
+    float idle_h = 6.0f + idle_wave * 14.0f * (1.0f - abs_dist * 0.4f);
+
+    // 2. Audio-reactive component
+    float audio_weight = cosf(norm_dist * 1.57079f); // 1.0 at center, 0.0 at ends
+    if (audio_weight < 0) audio_weight = 0;
+    float reactive_h = micEnergy * audio_weight * 52.0f;
+
+    // Distinct spikes matching the reference artwork
+    if (i == 11 || i == 12 || i == 13) {
+      reactive_h *= 1.35f;
+    } else if (i == 4 || i == 5 || i == 19 || i == 20) {
+      reactive_h *= 1.20f;
+      idle_h += 6.0f;
+    }
+
+    int bar_h = (int)(idle_h + reactive_h);
+    if (bar_h < 4) bar_h = 4; // Minimum rounded pill height
+    if (bar_h > max_bar_h) bar_h = max_bar_h;
+
+    // Gradient calculation
+    uint16_t bar_color;
+    if (abs_dist > 0.5f) {
+      float t = (1.0f - abs_dist) / 0.5f;
+      bar_color = interpolateColor(COLOR_BLUE, COLOR_CYAN, t);
+    } else {
+      float t = (0.5f - abs_dist) / 0.5f;
+      bar_color = interpolateColor(COLOR_CYAN, COLOR_TEAL, t);
+    }
+
+    // Symmetrical vertical rounded pill
+    int y = center_y - (bar_h / 2);
+    waveCanvas->fillRoundRect(x, y, bar_w, bar_h, bar_w / 2, bar_color);
+  }
+
+  // Push the entire canvas to LCD in a single SPI DMA burst
+  waveCanvas->flush();
+}
+
+void drawVoiceRecordingState(bool analyzing, uint16_t w, uint16_t h, Theme theme) {
   if (!analyzing) {
-    // LISTENING STATE
-    gfx->setTextSize(3);
-    gfx->setTextColor(theme.primary, theme.background);
-    int statusX = (w - (11 * 18)) / 2; // "[LISTENING]" is 11 chars * 18px = 198px
-    gfx->setCursor(statusX > 0 ? statusX : 20, h / 2 - 20);
-    gfx->print("[LISTENING]");
-    
-    // Draw pulsing audio waves (concentric circles)
-    uint16_t centerY = h / 2 + 35;
-    uint16_t centerX = w / 2;
-    gfx->drawCircle(centerX, centerY, 15, theme.secondary);
-    gfx->drawCircle(centerX, centerY, 25, theme.primary);
-    gfx->drawCircle(centerX, centerY, 35, theme.secondary);
-    
-    gfx->setTextSize(1);
-    gfx->setTextColor(theme.secondary, theme.background);
-    int descX = (w - (23 * 6)) / 2; // "Speak stock name now..." is 23 chars * 6px = 138px
-    gfx->setCursor(descX > 0 ? descX : 10, h - 45);
-    gfx->print("Speak stock name now...");
+    initVoiceListeningScreen(w, h, theme);
+    drawVoiceListeningWaveform(0.0f, millis(), w, h, theme);
   } else {
     // ANALYZING STATE
+    gfx->fillScreen(theme.background);
+    
+    gfx->drawRoundRect(8, 8, w - 16, h - 16, 6, theme.secondary);
+    gfx->drawRoundRect(11, 11, w - 22, h - 22, 4, theme.primary);
+    
+    gfx->setTextSize(2);
+    gfx->setTextColor(theme.secondary, theme.background);
+    int titleX = (w - (15 * 12)) / 2;
+    gfx->setCursor(titleX > 0 ? titleX : 10, 24);
+    gfx->print("TIME CORP AUDIO");
+    
     gfx->setTextSize(3);
     gfx->setTextColor(theme.primary, theme.background);
-    int statusX = (w - (11 * 18)) / 2; // "[ANALYZING]" is 11 chars * 18px = 198px
-    gfx->setCursor(statusX > 0 ? statusX : 20, h / 2 - 20);
+    int statusX = (w - (11 * 18)) / 2;
+    gfx->setCursor(statusX > 0 ? statusX : 20, h / 2 - 24);
     gfx->print("[ANALYZING]");
     
-    // Draw pulsing radar circle
-    uint16_t centerY = h / 2 + 35;
+    // Draw animated processing rings
+    uint16_t centerY = h / 2 + 30;
     uint16_t centerX = w / 2;
-    gfx->drawCircle(centerX, centerY, 25, theme.secondary);
-    gfx->drawCircle(centerX, centerY, 30, theme.primary);
+    gfx->drawCircle(centerX, centerY, 20, theme.secondary);
+    gfx->drawCircle(centerX, centerY, 28, theme.primary);
+    gfx->drawCircle(centerX, centerY, 36, theme.secondary);
     
     gfx->setTextSize(1);
     gfx->setTextColor(theme.secondary, theme.background);
-    int descX = (w - (21 * 6)) / 2; // "Transcribing voice..." is 21 chars * 6px = 126px
-    gfx->setCursor(descX > 0 ? descX : 10, h - 45);
+    int descX = (w - (21 * 6)) / 2;
+    gfx->setCursor(descX > 0 ? descX : 10, h - 36);
     gfx->print("Transcribing voice...");
   }
 }

@@ -15,9 +15,12 @@
 #include "es7210_adc.h"
 
 #include "Arduino_DriveBus_Library.h"
+#include "Arduino_GFX_Library.h"
+#include "display_ui.h"
 
 extern bool wifiConnected;
 extern std::unique_ptr<Arduino_IIC> CST816T;
+extern Arduino_GFX *gfx;
 
 static const gpio_num_t I2S_MCLK_PIN = GPIO_NUM_16;
 static const gpio_num_t I2S_BCLK_PIN = GPIO_NUM_9;
@@ -561,11 +564,42 @@ String recordAndTranscribe() {
 
   size_t total_read = 0;
   uint32_t record_start = millis();
+  uint32_t last_draw = 0;
+  float smoothed_energy = 0.0f;
+
   while (total_read < stereo_bytes) {
     size_t chunk = stereo_bytes - total_read;
-    if (chunk > 4096) chunk = 4096;
+    if (chunk > 1024) chunk = 1024;
     int ret = esp_codec_dev_read(mic_dev, (uint8_t*)stereo_buf + total_read, (int)chunk);
     if (ret == ESP_CODEC_DEV_OK) {
+      // Calculate instantaneous audio energy
+      int16_t* samples = (int16_t*)((uint8_t*)stereo_buf + total_read);
+      size_t num_samples = chunk / sizeof(int16_t);
+      int32_t sum_abs = 0;
+      for (size_t s = 0; s < num_samples; s += 2) {
+        int16_t val = samples[s];
+        sum_abs += (val < 0) ? -val : val;
+      }
+      float avg_level = (num_samples > 0) ? ((float)sum_abs / (float)(num_samples / 2)) : 0.0f;
+      float mic_energy = avg_level / 4500.0f;
+      if (mic_energy > 1.0f) mic_energy = 1.0f;
+
+      // Attack/decay filter for buttery smooth animation transitions
+      if (mic_energy > smoothed_energy) {
+        smoothed_energy = smoothed_energy * 0.35f + mic_energy * 0.65f; // fast responsive attack
+      } else {
+        smoothed_energy = smoothed_energy * 0.82f + mic_energy * 0.18f; // graceful smooth decay
+      }
+
+      // Smooth 30 FPS frame rate pacing
+      uint32_t now = millis();
+      if (now - last_draw >= 30) {
+        last_draw = now;
+        if (gfx) {
+          drawVoiceListeningWaveform(smoothed_energy, now, gfx->width(), gfx->height(), themes[currentThemeIdx]);
+        }
+      }
+
       total_read += chunk;
     } else {
       Serial.printf("[Voice] esp_codec_dev_read failed: %d\n", ret);
